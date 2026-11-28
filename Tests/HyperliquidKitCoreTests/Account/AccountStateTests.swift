@@ -247,7 +247,7 @@ extension HyperliquidKitCoreTests {
             }
         }
 
-        /// Each kind the websocket subscriptions page documents, with fake addresses.
+        /// Each kind the websocket subscriptions page documents, and `send`, with fake addresses.
         @Test(arguments: [
             (
                 #"{"type":"deposit","usdc":"2703997.4500000002"}"#,
@@ -319,7 +319,15 @@ extension HyperliquidKitCoreTests {
                 .spotGenesis(token: "HIP", amount: Decimal(string: "567983.7")!)
             ),
             (#"{"type":"rewardsClaim","amount":"4.2"}"#, .rewardsClaim(amount: Decimal(string: "4.2")!)),
-            (#"{"type":"send","user":"0x00000000000000000000000000000000000000a1","amount":"1.0"}"#, .unknown(kind: "send")),
+            (
+                #"{"type":"send","user":"0x00000000000000000000000000000000000000a1","destination":"0x00000000000000000000000000000000000000a1","sourceDex":"","destinationDex":"spot","token":"USDC","amount":"25.5","usdcValue":"25.5","fee":"0.0","nativeTokenFee":"0.0","nonce":1731999196000,"feeToken":"USDC"}"#,
+                .send(
+                    .init(
+                        user: "0x00000000000000000000000000000000000000a1", destination: "0x00000000000000000000000000000000000000a1",
+                        sourceDex: "", destinationDex: "spot", token: "USDC", amount: Decimal(string: "25.5")!,
+                        usdcValue: Decimal(string: "25.5")!, fee: 0))
+            ),
+            (#"{"type":"deployGasAuction","token":"USDC","amount":"1.0"}"#, .unknown(kind: "deployGasAuction")),
         ])
         func `each documented ledger change decodes its fields, and another kind keeps its name`(
             delta: String, expected: Hyperliquid.LedgerUpdate.Change
