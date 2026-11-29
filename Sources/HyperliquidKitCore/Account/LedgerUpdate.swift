@@ -5,7 +5,8 @@ extension Hyperliquid {
     /// liquidation and so on.
     ///
     /// The ledger read and the ledger stream both return this type. Each kind carries the fields
-    /// Hyperliquid's websocket subscriptions page documents for it (`WsLedgerUpdate`). A kind this
+    /// Hyperliquid's websocket subscriptions page documents for it (`WsLedgerUpdate`), and `send`,
+    /// which that page doesn't list, carries the fields Hyperliquid sends for it. A kind this
     /// type doesn't model arrives as ``Change/unknown(kind:)``, so it is never lost; a documented
     /// kind whose fields don't read throws a `DecodingError`.
     public struct LedgerUpdate: Hashable, Sendable {
@@ -22,8 +23,8 @@ extension Hyperliquid {
 }
 
 extension Hyperliquid.LedgerUpdate {
-    /// What changed. Amounts are as Hyperliquid sends them; on an internal or spot transfer, `user`
-    /// sent and `destination` received.
+    /// What changed. Amounts are as Hyperliquid sends them; on an internal, spot or send transfer,
+    /// `user` sent and `destination` received.
     ///
     /// Later versions of this type may model more kinds, so give a `switch` over it a `default`.
     public enum Change: Hashable, Sendable {
@@ -47,8 +48,11 @@ extension Hyperliquid.LedgerUpdate {
         case accountClassTransfer(usdc: Decimal, toPerp: Bool)
         case spotGenesis(token: String, amount: Decimal)
         case rewardsClaim(amount: Decimal)
+        /// A token sent between accounts or between one account's balances, such as from its perp
+        /// balance to its spot one.
+        case send(Send)
         /// A change of a kind this type doesn't model, named as Hyperliquid names it, such as
-        /// `"send"`. Its fields aren't read.
+        /// `"deployGasAuction"`. Its fields aren't read.
         case unknown(kind: String)
     }
 
@@ -128,6 +132,40 @@ extension Hyperliquid.LedgerUpdate {
             self.fee = fee
         }
     }
+
+    /// A token sent from a balance of `user` to a balance of `destination`, which can be the same
+    /// account.
+    ///
+    /// A balance is named as Hyperliquid names it: `""` for the perp balance, `"spot"` for the spot
+    /// balance, or the name of a builder-deployed perp dex.
+    public struct Send: Hashable, Sendable {
+        public let user: Hyperliquid.Address
+        public let destination: Hyperliquid.Address
+        /// The balance the token left.
+        public let sourceDex: String
+        /// The balance the token reached.
+        public let destinationDex: String
+        /// The token's name, such as `"USDC"`.
+        public let token: String
+        public let amount: Decimal
+        /// The amount's value in USDC. Hyperliquid's `usdcValue`.
+        public let usdcValue: Decimal
+        public let fee: Decimal
+
+        public init(
+            user: Hyperliquid.Address, destination: Hyperliquid.Address, sourceDex: String, destinationDex: String,
+            token: String, amount: Decimal, usdcValue: Decimal, fee: Decimal
+        ) {
+            self.user = user
+            self.destination = destination
+            self.sourceDex = sourceDex
+            self.destinationDex = destinationDex
+            self.token = token
+            self.amount = amount
+            self.usdcValue = usdcValue
+            self.fee = fee
+        }
+    }
 }
 
 // MARK: - Wire
@@ -149,6 +187,7 @@ extension Hyperliquid.LedgerUpdate.Change: Decodable {
     private enum CodingKeys: String, CodingKey {
         case type, usdc, nonce, fee, user, destination, vault, token, amount, usdcValue, toPerp
         case requestedUsd, commission, closingCost, basis, netWithdrawnUsd
+        case sourceDex, destinationDex
     }
 
     /// `{"type": …, …}`, with the fields its type documents.
@@ -204,6 +243,15 @@ extension Hyperliquid.LedgerUpdate.Change: Decodable {
             self = .spotGenesis(token: try container.decode(String.self, forKey: .token), amount: try decimal(.amount))
         case "rewardsClaim":
             self = .rewardsClaim(amount: try decimal(.amount))
+        case "send":
+            self = .send(
+                .init(
+                    user: try address(.user), destination: try address(.destination),
+                    sourceDex: try container.decode(String.self, forKey: .sourceDex),
+                    destinationDex: try container.decode(String.self, forKey: .destinationDex),
+                    token: try container.decode(String.self, forKey: .token), amount: try decimal(.amount),
+                    usdcValue: try decimal(.usdcValue), fee: try decimal(.fee)
+                ))
         default:
             self = .unknown(kind: type)
         }
